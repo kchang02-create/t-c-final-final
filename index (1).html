@@ -25,6 +25,8 @@ body{font:16px/1.3 "TWS",-apple-system,BlinkMacSystemFont,"Helvetica Neue",Helve
 #cam{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1);opacity:0;transition:opacity 1.2s}
 #cam.on{opacity:1}
 #veil{position:fixed;inset:0;background:rgba(255,255,255,.28);pointer-events:none}
+#tint{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;mix-blend-mode:color;opacity:0;image-rendering:auto}
+#tint2{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;mix-blend-mode:soft-light;opacity:0}
 #wave{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;mix-blend-mode:screen}
 #wave2{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;mix-blend-mode:multiply;opacity:.55}
 #clock{position:fixed;top:18px;left:50%;transform:translateX(-50%);font-size:15px;letter-spacing:.02em;z-index:5}
@@ -57,7 +59,7 @@ body{font:16px/1.3 "TWS",-apple-system,BlinkMacSystemFont,"Helvetica Neue",Helve
 .stamp b{font-weight:600}
 .b{position:relative;max-width:78%;padding:8px 13px;border-radius:19px;font-size:17px;line-height:1.28;word-wrap:break-word;animation:pop .28s cubic-bezier(.2,.9,.3,1.3)}
 @keyframes pop{from{transform:scale(.6);opacity:0}}
-.me{align-self:flex-end;background:var(--blue);color:#fff;transform-origin:100% 100%;font-variation-settings:"MOUT" var(--m)}
+.me{text-transform:uppercase;letter-spacing:.01em;align-self:flex-end;background:var(--blue);color:#fff;transform-origin:100% 100%;font-variation-settings:"MOUT" var(--m)}
 .bot{align-self:flex-start;background:var(--grey);color:#000;transform-origin:0 100%;font-variation-settings:"MOUT" 0}
 .gap{margin-top:8px}
 .tail.me::before,.tail.me::after,.tail.bot::before,.tail.bot::after{content:"";position:absolute;bottom:0;height:20px}
@@ -78,8 +80,8 @@ body{font:16px/1.3 "TWS",-apple-system,BlinkMacSystemFont,"Helvetica Neue",Helve
 #bar{display:flex;align-items:center;gap:8px;padding:8px 12px 14px}
 #plus{width:34px;height:34px;border-radius:50%;background:#e9e9eb;display:grid;place-items:center;color:#8e8e93;font:300 24px -apple-system,Helvetica,sans-serif;flex:none}
 #field{flex:1;display:flex;align-items:center;border:1px solid #cfcfd4;border-radius:20px;padding:3px 4px 3px 14px;min-height:38px}
-#inp{flex:1;word-spacing:.18em;border:0;outline:0;font:17px "TWS",-apple-system,Helvetica,sans-serif;font-variation-settings:"MOUT" var(--m);background:none;color:#000;min-width:0}
-#inp::placeholder{color:#b0b0b6;font-family:-apple-system,Helvetica,sans-serif}
+#inp{text-transform:uppercase;flex:1;word-spacing:.18em;border:0;outline:0;font:17px "TWS",-apple-system,Helvetica,sans-serif;font-variation-settings:"MOUT" var(--m);background:none;color:#000;min-width:0}
+#inp::placeholder{text-transform:none;color:#b0b0b6;font-family:-apple-system,Helvetica,sans-serif}
 #send{width:30px;height:30px;flex:none;position:relative;display:grid;place-items:center}
 #send svg{position:absolute;inset:0;width:30px;height:30px;transform:rotate(-90deg)}
 #send circle{fill:none;stroke-width:3}
@@ -93,6 +95,8 @@ body{font:16px/1.3 "TWS",-apple-system,BlinkMacSystemFont,"Helvetica Neue",Helve
 <body>
 <video id="cam" playsinline muted></video>
 <div id="veil"></div>
+<canvas id="tint" width="192" height="108"></canvas>
+<canvas id="tint2" width="192" height="108"></canvas>
 <canvas id="wave2"></canvas>
 <canvas id="wave"></canvas>
 <div id="clock" class="smile"></div>
@@ -126,7 +130,7 @@ body{font:16px/1.3 "TWS",-apple-system,BlinkMacSystemFont,"Helvetica Neue",Helve
 
 <script type="module">
 /* ---------- shared state ---------- */
-window.TWS={target:0,smile:0,face:false,manual:false};
+window.TWS={target:0,smile:0,face:false,manual:false,fx:.5,fy:.45,fr:.22};
 const S=window.TWS;
 const $=id=>document.getElementById(id);
 const root=document.documentElement;
@@ -186,6 +190,14 @@ function readFace(){
   const bs=r.faceBlendshapes&&r.faceBlendshapes[0];
   if(!bs){ S.face=false; S.target*=0.9; return; }
   S.face=true;
+  const lm=r.faceLandmarks&&r.faceLandmarks[0];
+  if(lm){ // face box in screen space (video is mirrored + object-fit:cover)
+    let x0=1,x1=0,y0=1,y1=0; for(const q of lm){x0=Math.min(x0,q.x);x1=Math.max(x1,q.x);y0=Math.min(y0,q.y);y1=Math.max(y1,q.y);}
+    const vw=cam.videoWidth,vh=cam.videoHeight,sc=Math.max(innerWidth/vw,innerHeight/vh);
+    const ox=(innerWidth-vw*sc)/2, oy=(innerHeight-vh*sc)/2;
+    const cxp=ox+(1-(x0+x1)/2)*vw*sc, cyp=oy+((y0+y1)/2)*vh*sc, rp=Math.max(x1-x0,y1-y0)*vw*sc/2;
+    S.fx+=(cxp/innerWidth-S.fx)*.3; S.fy+=(cyp/innerHeight-S.fy)*.3; S.fr+=(rp/innerWidth-S.fr)*.3;
+  }
   const g=n=>{const c=bs.categories.find(c=>c.categoryName===n);return c?c.score:0};
   const sm=(g('mouthSmileLeft')+g('mouthSmileRight'))/2;
   const fr=(g('mouthFrownLeft')+g('mouthFrownRight'))/2;
@@ -198,6 +210,26 @@ $('slider').addEventListener('input',e=>{S.target=e.target.value/100});
 /* ---------- rainbow wave ---------- */
 const cv=$('wave'), cv2=$('wave2'), cx=cv.getContext('2d'), cx2=cv2.getContext('2d');
 let W=0,H=0,dpr=1;
+/* rainbow that washes over the face as you smile */
+const tc=document.getElementById('tint'), tc2=document.getElementById('tint2'), tx=tc.getContext('2d'), tx2=tc2.getContext('2d');
+function drawTint(t){
+  const sm=Math.max(0,S.smile);
+  const op=Math.min(1,Math.max(0,(sm-0.08)/0.6));
+  tc.style.opacity=(op*0.95).toFixed(3); tc2.style.opacity=(op*0.6).toFixed(3);
+  if(op<=0.001) return;
+  const w=tc.width,h=tc.height,sp=t*0.00018;
+  for(let y=0;y<h;y++){
+    const p=y/h, off=Math.sin(p*6+sp*9)*0.12+Math.sin(p*13-sp*14)*0.04;
+    const g=tx.createLinearGradient(0,0,w,0);
+    for(let i=0;i<=8;i++){ const u=i/8; g.addColorStop(u,`hsl(${(((u*0.9+p*0.6+off-sp)*360)%360+360)%360} 100% 55%)`); }
+    tx.fillStyle=g; tx.fillRect(0,y,w,1);
+  }
+  tx2.clearRect(0,0,w,h); tx2.drawImage(tc,0,0);
+  // centre the colour on the face; it spreads further the bigger the smile
+  const x=S.fx*innerWidth, y=S.fy*innerHeight, r=S.fr*innerWidth*(1.4+sm*2.2);
+  const m=`radial-gradient(circle ${Math.round(r)}px at ${Math.round(x)}px ${Math.round(y)}px,#000 45%,transparent 100%)`;
+  for(const c of [tc,tc2]){ c.style.webkitMaskImage=m; c.style.maskImage=m; }
+}
 function size(){dpr=Math.min(2,devicePixelRatio||1);W=innerWidth;H=innerHeight;
   for(const c of [cv,cv2]){c.width=W*dpr;c.height=H*dpr;c.getContext('2d').setTransform(dpr,0,0,dpr,0,0);}}
 size(); addEventListener('resize',size);
@@ -232,6 +264,7 @@ function loop(t){
   root.style.setProperty('--m',(S.smile*100).toFixed(1));
   $('meter').textContent=(S.smile>=0?'smile ':'frown ')+Math.round(Math.abs(S.smile)*100);
   drawWave(t);
+  drawTint(t);
   const ready=mode==='landing'||(mode==='chat'&&inp.value.trim().length>0);
   if(ready&&S.smile>THRESH) hold+=dt; else hold=Math.max(0,hold-dt*2.5);
   const k=Math.min(1,hold/HOLD);
