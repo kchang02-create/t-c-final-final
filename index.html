@@ -50,7 +50,10 @@ body{font:16px/1.3 "TWS",-apple-system,BlinkMacSystemFont,"Helvetica Neue",Helve
 #head{padding:8px 16px 10px;text-align:center;background:#f6f6f6;border-bottom:1px solid #e2e2e2;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
 #head.drag{cursor:grabbing}
 #grip{width:38px;height:5px;border-radius:3px;background:#c7c7cc;margin:0 auto 8px}
-#phone{will-change:transform}
+#phone{will-change:transform;cursor:grab}
+#phone.drag,body.dragging,body.dragging *{cursor:grabbing!important;user-select:none!important;-webkit-user-select:none!important}
+#inp{cursor:text}
+#dragtip{font:11px -apple-system,Helvetica,sans-serif;color:#a1a1a6;margin-top:2px}
 #phone.drag{box-shadow:0 40px 100px rgba(0,0,0,.35),0 0 0 1px rgba(0,0,0,.06)}
 #av{width:52px;height:52px;border-radius:50%;margin:0 auto 5px;background:conic-gradient(from 200deg,#ff3b30,#ff9500,#ffcc00,#34c759,#32ade6,#5856d6,#af52de,#ff3b30);display:grid;place-items:center;color:#fff;font-size:19px;text-shadow:0 1px 3px rgba(0,0,0,.35)}
 #head b{font-weight:400;font-size:13px;font-variation-settings:"MOUT" var(--m);word-spacing:.18em}
@@ -117,7 +120,7 @@ body{font:16px/1.3 "TWS",-apple-system,BlinkMacSystemFont,"Helvetica Neue",Helve
 
 <section id="chatwrap">
   <div id="phone">
-    <div id="head" title="drag to move · double-click to center"><div id="grip"></div><div id="av" class="smile">T</div><b>Text With Smile &rsaquo;</b></div>
+    <div id="head" title="drag to move · double-click to center"><div id="grip"></div><div id="av" class="smile">T</div><b>Text With Smile &rsaquo;</b><div id="dragtip">drag me</div></div>
     <div id="log"><div class="stamp"><b>iMessage</b><br><span id="today"></span></div></div>
     <div id="bar">
       <div id="plus">+</div>
@@ -292,25 +295,39 @@ $('title').addEventListener('click',enter);
 $('mini').addEventListener('click',()=>{mode='landing';hold=0;$('landing').classList.remove('out');$('chatwrap').classList.remove('in');});
 addEventListener('keydown',e=>{ if(mode==='landing'&&e.key==='Enter') enter(); });
 
-/* ---------- movable chat window: drag the top bar ---------- */
+/* ---------- movable chat window ---------- */
 {
   const phone=$('phone'), head=$('head');
   let px=0, py=0, drag=null;
   const place=()=>{
     // keep at least 120px of the window on screen
-    const bx=phone.offsetLeft, by=phone.offsetTop, w=phone.offsetWidth, keep=120;  // resting position, before any drag
+    const bx=phone.offsetLeft, by=phone.offsetTop, w=phone.offsetWidth, keep=120;
     px=clamp(px,-bx-w+keep,innerWidth-bx-keep);
     py=clamp(py,-by,innerHeight-by-60);
     phone.style.transform=`translate(${px}px,${py}px)`;
   };
-  head.addEventListener('pointerdown',e=>{
-    if(e.button!==0) return;
-    drag={x:e.clientX-px,y:e.clientY-py}; head.setPointerCapture(e.pointerId);
-    head.classList.add('drag'); phone.classList.add('drag');
+  // mouse: grab anywhere on the window; touch: grab the top bar (so messages still scroll)
+  const canStart=e=>{
+    if(e.button!==0) return false;
+    if(e.target.closest('input,textarea,a,video,button,#send')) return false;
+    return e.pointerType==='mouse'?true:!!e.target.closest('#head');
+  };
+  phone.addEventListener('pointerdown',e=>{
+    if(!canStart(e)) return;
+    drag={x:e.clientX-px,y:e.clientY-py,sx:e.clientX,sy:e.clientY,on:false,id:e.pointerId};
   });
-  head.addEventListener('pointermove',e=>{ if(!drag) return; px=e.clientX-drag.x; py=e.clientY-drag.y; place(); });
-  const stop=()=>{ drag=null; head.classList.remove('drag'); phone.classList.remove('drag'); };
-  head.addEventListener('pointerup',stop); head.addEventListener('pointercancel',stop);
+  addEventListener('pointermove',e=>{
+    if(!drag||e.pointerId!==drag.id) return;
+    if(!drag.on){
+      if(Math.hypot(e.clientX-drag.sx,e.clientY-drag.sy)<4) return;   // small wiggle is still a click
+      drag.on=true; phone.classList.add('drag'); document.body.classList.add('dragging');
+      try{ phone.setPointerCapture(e.pointerId); }catch{}
+    }
+    e.preventDefault();
+    px=e.clientX-drag.x; py=e.clientY-drag.y; place();
+  });
+  const stop=()=>{ if(!drag) return; drag=null; phone.classList.remove('drag'); document.body.classList.remove('dragging'); };
+  addEventListener('pointerup',stop); addEventListener('pointercancel',stop);
   head.addEventListener('dblclick',()=>{ px=0; py=0; phone.style.transition='transform .35s'; place(); setTimeout(()=>phone.style.transition='',400); });
   addEventListener('resize',place);
 }
