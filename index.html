@@ -273,7 +273,7 @@ function loop(t){
 requestAnimationFrame(loop);
 
 /* ---------- landing → chat ---------- */
-let started=false, busy=false;
+let started=false;
 function enter(){
   if(mode!=='landing') return;
   mode='chat';
@@ -294,36 +294,6 @@ const usedLine=s=>mem.lines.includes(s), usedPost=s=>mem.posts.includes(s);
 const R=a=>a[Math.floor(Math.random()*a.length)];
 const shuffle=a=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
 function fresh(gen){ for(let i=0;i<40;i++){ const s=gen(); if(!usedLine(s)){ mem.lines.push(s); saveMem(); return s; } } const s=gen(); mem.lines.push(s); saveMem(); return s; }
-
-/* ---------- the bot's voice (combined at random, thousands of variations) ---------- */
-const V={
-  hi:['hey','hi','heyyy','oh hi','hello hello','yo','hiii','perfect timing','oh good you are here','hey stranger','there you are','ok hi','hey hey','finally'],
-  hi2:['','!!',' i have news',' guess what',' sit down',' you will like this',' ok listen',' quick update',' this is important',' i was just thinking about you',' i saved something for you'],
-  who:['my sister','my roommate','my grandma','my neighbor','my coworker','my best friend','my little cousin','my dad','my mom','a kid on my street','my old teacher','the barista downstairs','my upstairs neighbor','my friend from school','my aunt','my brother','the mail carrier','my landlord','my lab partner','the guy at the bodega'],
-  did:['just got the dream job','passed the driving test','adopted a very round cat','ran a whole marathon','got engaged on a ferris wheel','learned to ride a bike','got into the dream school','won a pie contest','found the lost dog','grew a tomato the size of a fist','got a raise','paid off the last student loan','made sourdough that actually rose','beat a high score from 2009','opened a little bakery','finally fixed the leaky sink','got the apartment with the big window','started painting again','won the office chili cookoff','got a standing ovation at karaoke','planted twenty trees this weekend','learned to swim','sold a first painting','reunited with a childhood friend','taught the family parrot a new word','gave a stranger the last seat on the train','found a four leaf clover','got a thank you letter from a kid'],
-  me:['i got the job','i found twenty dollars in an old coat','i got a free coffee for no reason','i saw a dog wearing tiny boots','i finally slept nine hours','my plant finally flowered','i learned how to whistle','i got a postcard from my grandma','i fixed my bike myself','i got upgraded to a window seat','i made a stranger laugh on the bus','i got the last croissant','a duck followed me for a whole block','i parallel parked on the first try','my cat sat on me on purpose','i found my favorite hoodie'],
-  tail:['','!!',' and cried a little',' i am so proud',' best day',' i had to tell someone',' life is good sometimes',' we are celebrating tonight',' honestly iconic',' my heart',' what a week'],
-  intro:{
-    meme:['ok this one got me','look at this','i cannot stop laughing at this','sending this immediately','this is you','who made this','i laughed out loud in public','this is so dumb','be honest is this you'],
-    photo:['emergency cute delivery','look at this face','this will fix your day','prescription: one cute photo','i would protect this with my life','look at this little guy','this is the best thing on the internet today'],
-    video:['watch this with no context','turn your brain off and watch','this is my whole personality now','wait for it','i have watched this forty times','sound off it still works'],
-    news:['some actual good news today','this made me smile','ok the world is not all bad','real news that is good for once','read this one','faith in humanity slightly restored'],
-  },
-  react:['haha','LOL','right','exactly','stop','ok wait','no because','honestly','omg','see','yesss','aw','hahaha','oh','wait'],
-  react2:['',' that is so real',' you get it',' i love that',' i can tell you are smiling',' your letters are smiling',' ok one more for you',' that made my day',' same',' i felt that',' keep going',' tell me more',' this is why we are friends',' you are glowing'],
-  echo:[w=>`${w} is my new favorite word`, w=>`${w} tell me more`, w=>`not ${w} haha`, w=>`ok but ${w} though`, w=>`${w} energy only`],
-};
-const say={
-  hello:()=>fresh(()=>R(V.hi)+R(V.hi2)),
-  someone:()=>fresh(()=>`${R(V.who)} ${R(V.did)}${R(V.tail)}`),
-  mine:()=>fresh(()=>`${R(V.me)}${R(V.tail)}`),
-  intro:k=>fresh(()=>R(V.intro[k]||V.intro.meme)),
-  react:txt=>{
-    const words=(txt.toLowerCase().match(/[a-z]{4,}/g)||[]);
-    if(words.length&&Math.random()<0.3){ const w=words.sort((a,b)=>b.length-a.length)[0]; return fresh(()=>R(V.echo)(w)); }
-    return fresh(()=>R(V.react)+R(V.react2));
-  },
-};
 
 /* ---------- chat rendering ---------- */
 const log=$('log');
@@ -398,58 +368,157 @@ async function fetchNews(){
   throw new Error('no news');
 }
 
-async function sendItem(kind){
-  if(kind==='someone'||kind==='mine'){ await botSay(say[kind]()); return; }
+/* ---------- conversation: the bot talks with you, not at you ---------- */
+const who=['my sister','my roommate','my grandma','my neighbor','my coworker','my best friend','my little cousin','my dad','my mom','a kid on my street','my old teacher','the barista downstairs','my friend from school','my aunt','my brother','the mail carrier','my lab partner'];
+const did=['just got the dream job','passed the driving test','adopted a very round cat','ran a whole marathon','got engaged on a ferris wheel','learned to ride a bike','got into the dream school','won a pie contest','found the lost dog','grew a tomato the size of a fist','got a raise','paid off the last student loan','made sourdough that actually rose','opened a little bakery','got the apartment with the big window','started painting again','won the office chili cookoff','got a standing ovation at karaoke','planted twenty trees this weekend','learned to swim','sold a first painting','reunited with a childhood friend','taught the family parrot a new word','found a four leaf clover'];
+const mine=['i got the job','i found twenty dollars in an old coat','i got a free coffee for no reason','i saw a dog wearing tiny boots','my plant finally flowered','i learned how to whistle','i got a postcard from my grandma','i fixed my bike all by myself','i got upgraded to a window seat','i made a stranger laugh on the bus','i got the last croissant','a duck followed me for a whole block','i parallel parked on the first try','my cat sat on me on purpose'];
+
+/* what did the person say? */
+const STOP=new Set('that this with have just what your about really there their they them then than very much like know think would could should what when where which been were will from into also okay yeah haha lmao'.split(' '));
+function intent(raw){
+  const t=raw.toLowerCase().trim();
+  let pos=/\b(yes|yeah|yep|yup|ya|sure|ok|okay|love|loved|cute|aw+|omg|amazing|nice|cool|great|good|happy|yay|congrats|wow|best|sweet|adorable|beautiful|fun|wonderful|awesome|perfect|fine|glad|agree|true|totally)\b|❤|🥰|😍|😊|☺/.test(t);
+  let neg=/\b(no|not|nah|nope|meh|boring|sad|bad|ugh|hate|tired|stressed|awful|terrible|worst|rough|lame|cringe|eh|exhausted|sick|bored)\b|😢|☹/.test(t);
+  if(pos&&/\b(not|n't|dont|isnt|wasnt)\b/.test(t)){ pos=false; neg=true; }
+  const words=(t.match(/[a-z]{4,}/g)||[]).filter(w=>!STOP.has(w));
+  return {
+    t, pos, neg,
+    laugh:/\b(ha(ha)+h?|lol+|lmao|lmfao|hehe+|rofl|dead|dying|funny|hilarious|crying)\b|😂|🤣|😭/.test(t),
+    q:/\?\s*$/.test(t)||/^(what|why|how|who|where|when|is|are|do|does|did|can|could|would|will)\b/.test(t),
+    meta:/(who are you|what are you|what is this|your name|are you (a )?(bot|real|human))/.test(t),
+    num:(t.match(/\b(10|[0-9])\b/)||[])[1],
+    word:words.sort((a,b)=>b.length-a.length)[0],
+  };
+}
+/* pick a reply that fits what they said */
+function react(i,lines){
+  if(i.meta) return fresh(()=>R(['i am text with smile. i send you things, you smile, and your smile sends your messages','i am a little bot that collects good things. your smile is the send button','just a bot whose whole job is making you smile']));
+  const key=i.laugh&&lines.laugh?'laugh':i.neg&&lines.neg?'neg':(i.pos||i.laugh)&&lines.pos?'pos':i.q&&lines.q?'q':'other';
+  let pool=lines[key]||lines.other;
+  if(key==='other'&&i.word&&Math.random()<0.35) pool=[`${i.word}, i like that`,`ok ${i.word} is the word of the day now`,`${i.word}. noted`];
+  return fresh(()=>R(pool));
+}
+const result=i=>(i.pos||i.laugh)&&!i.neg?'liked':i.neg?'disliked':'meh';
+
+/* waiting for the person to answer */
+let replyQ=[], waiter=null;
+function userSent(text){ if(waiter){ const w=waiter; waiter=null; w(text); } else replyQ.push(text); }
+function waitReply(){
+  return new Promise(res=>{
+    if(replyQ.length) return res(replyQ.shift());
+    waiter=res;
+    setTimeout(()=>{ if(waiter===res) botSay(fresh(()=>R(['still there','smile at me if you are still there','hello?? did i lose you','take your time, i will wait','you can type anything, then smile to send']))); },45000);
+  });
+}
+
+/* each thread: share something, ask, react to the answer */
+async function threadStory(bridge){
+  const own=Math.random()<0.4;
+  if(bridge) await botSay(bridge);
+  await botSay(own?fresh(()=>R(['ok tiny update from my life','guess what happened to me','i have to tell you something about my day','ok you are the first person i am telling'])):fresh(()=>R(['ok i have to tell you something','wait i forgot to tell you','ok so guess what happened','you will not believe this','some good news from my people'])));
+  await botSay(own?fresh(()=>R(mine))+R(['','!!']):`${fresh(()=>R(who))} ${fresh(()=>R(did))}`+R(['','!!',' i am so proud']));
+  await botSay(own?fresh(()=>R(['be happy for me','ok tell me that is not a win','i needed to tell someone and you are someone']))
+                  :fresh(()=>R(['is that not the best news','how great is that','tell me that did not make you smile','i cannot stop thinking about it'])));
+  const i=intent(await waitReply());
+  await botSay(react(i,own?{
+      pos:['thank you!! you are the best','ok that made me even happier','see, this is why i tell you things'],
+      laugh:['haha i know, my life is very exciting','ok laugh all you want, i am proud','haha small wins are funny wins','i knew that would get you'],
+      neg:['ok wow, tough crowd haha','fair, it is a small win. but small wins count'],
+      q:['honestly that is all there is to it. small things are the best things'],
+      other:['i will take that as a high five','ok i am counting that as a cheer','thank you, i think','ok i feel supported']}:{
+      pos:['RIGHT. i was so happy for them','i knew you would get it','see, you are smiling'],
+      laugh:['haha i know right','it is kind of funny and kind of perfect','haha that was my reaction too'],
+      neg:['ok tough crowd. but i saw that little smile','fair. not every story is for everyone','ok ok, i will find a better one'],
+      q:['i only know what they told me, but they were glowing'],
+      other:['i am taking that as a yes','i will tell them you said hi','ok good, i needed to share it with someone']}));
+  return result(i);
+}
+let warnedOffline=false;
+async function threadMedia(kind,bridge){
   const t=typing();
   let item=null;
-  try{
-    item=kind==='video'?await fetchVideo():kind==='news'?await fetchNews():await fetchImage(kind);
-  }catch(e){
-    console.warn(kind,e);
-    try{ item=await fetchImage(R(['meme','photo'])); kind=item.type==='img'?'meme':kind; }catch{ item=null; }
+  try{ item=kind==='video'?await fetchVideo():kind==='news'?await fetchNews():await fetchImage(kind); }catch(e){ console.warn(kind,e); }
+  t.remove();
+  if(!item){
+    if(!warnedOffline){ warnedOffline=true; return threadStory(fresh(()=>R(['hmm my links are not loading right now, so let me tell you something instead','the internet is being slow, story time instead']))); }
+    return threadStory(bridge);
   }
-  await wait(400); t.remove();
-  if(!item){ bubble('bot',R([say.someone,say.mine])()); return; }
-  bubble('bot',say.intro(item.type==='img'?kind:item.type));
+  if(item.type==='img'&&kind==='video') kind='meme';
+  if(bridge) await botSay(bridge);
+  const lead={
+    meme:['ok i need you to see this','this one got me','i laughed at this way too hard','sending this before i forget','this is so dumb, i love it'],
+    photo:['ok something calmer now','look at this face','emergency cute delivery','i need you to meet this little guy','prescription: one cute photo'],
+    video:['ok this one is a video, sound off is fine','watch this till the end','i have watched this way too many times','wait for it'],
+    news:['real news time','ok something good actually happened in the world','this one is real, i promise','a little faith in humanity for you'],
+  }[kind];
+  await botSay(fresh(()=>R(lead)));
   if(item.type==='news'){
     const a=document.createElement('a'); a.className='link'; a.href=item.url; a.target='_blank'; a.rel='noopener';
     a.textContent=item.title; const s=document.createElement('small'); s.textContent=item.domain; a.append(s);
     bubble('bot',a); source(item.link,'via r/'+item.sub);
   }else if(item.type==='video'){
     const v=document.createElement('video'); v.src=item.url; v.muted=true; v.loop=true; v.autoplay=true; v.playsInline=true;
-    if(item.poster) v.poster=item.poster;
-    v.addEventListener('loadeddata',scroll);
+    if(item.poster) v.poster=item.poster; v.addEventListener('loadeddata',scroll);
     bubble('bot',v,{media:true}); source(item.link,'r/'+item.sub);
   }else{
     const img=new Image(); img.src=item.url; img.alt=item.title; img.addEventListener('load',scroll);
     bubble('bot',img,{media:true}); source(item.link,'r/'+item.sub);
   }
+  await wait(1500);
+  const ask={
+    meme:['be honest. did you laugh','chuckle or full laugh','tell me this is not you','ok who does this remind you of'],
+    photo:['rate this from one to ten','would you protect this with your life','is this not the cutest thing you have seen today'],
+    video:['did you make it to the end','what was your favorite part','ok tell me that is not the best video'],
+    news:['what do you think','does that not give you a little hope','is that not nice to read'],
+  }[kind];
+  await botSay(fresh(()=>R(ask)));
+  const i=intent(await waitReply());
+  if(kind==='photo'&&i.num){
+    const n=+i.num;
+    await botSay(n>=8?fresh(()=>R([`a ${n}. correct answer`,`${n}, you have great taste`,`${n}?? honestly fair`])):fresh(()=>R([`only a ${n}?? strict judge`,`a ${n}. ok i will find a cuter one`,`${n}... wow ok`])));
+    return n>=7?'liked':'disliked';
+  }
+  const R2={
+    meme:{laugh:['YES. i knew it','ok we have the same humor','haha see, you get it'],pos:['ok good, my humor is valid','see i told you'],neg:['ok that one was not it. i will do better','rude. but fair'],q:['i honestly do not know who made it, the internet is a mystery'],other:['i am choosing to believe you laughed']},
+    photo:{pos:['right?? i would do anything for it','i know. my heart','ok good, we agree'],laugh:['haha the face is the best part'],neg:['how?? ok you are a tough one','ok noted, you are not an animal person. or are you'],q:['i wish i knew its name'],other:['i will take that as a ten']},
+    video:{laugh:['the ending gets me every time','haha i knew it'],pos:['same. i watched it like ten times','right? the internet is good sometimes'],neg:['ok that one was not for you, noted','fair, not every video lands'],q:['no idea, it just showed up and made my day'],other:['ok i will keep the videos coming']},
+    news:{pos:['me too. stuff like this makes my day','right? people are good sometimes'],laugh:['haha a happy little headline'],neg:['fair. still, it is nice someone out there is doing good'],q:['tap it, the full story is better than my summary'],other:['ok i will keep collecting good news for you']},
+  }[kind];
+  await botSay(react(i,R2));
+  return result(i);
 }
 
-/* random order every time, never the same kind twice in a row */
-const KINDS={meme:3,photo:3,video:3,news:2,someone:2,mine:1};
-let lastKind=null;
-function nextKind(){
-  const pool=Object.entries(KINDS).filter(([k])=>k!==lastKind);
-  let n=Math.random()*pool.reduce((s,[,w])=>s+w,0);
-  for(const [k,w] of pool){ if((n-=w)<0){ lastKind=k; return k; } }
-  return lastKind=pool[0][0];
+async function conversation(){
+  await botSay(fresh(()=>R(['hey','hi','heyyy','oh hi','hello hello','hiii','there you are','oh good you are here','hey stranger'])+R(['','!!',' :)'])));
+  await botSay(fresh(()=>R(['how is your day going','how are you feeling today','how has today been treating you','what kind of day is it today','how are you, really'])));
+  const first=intent(await waitReply());
+  await botSay(react(first,{
+    neg:['aw, i am sorry. ok then my job today is to fix that','oh no. stay right there, i have just the thing','then it is a good thing you came here'],
+    pos:['love that. let us make it even better','yay. then you are ready for this','good. i have been saving things for you'],
+    laugh:['haha ok you are already in a good mood, perfect'],
+    q:['me? i am great now that you are here. ok i have things to show you'],
+    other:['ok noted. i have some things to show you','got it. well, i have been saving things for you']}));
+  let last='meh', prevKind=null;
+  const kinds=['story','meme','photo','video','news'];
+  let queue=[];
+  for(let n=0;n<500;n++){
+    let kind;
+    if(last==='liked'&&prevKind&&Math.random()<0.4) kind=prevKind;           // they liked it: another of the same
+    else { if(!queue.length) queue=shuffle(kinds); kind=queue.shift(); if(kind===prevKind&&queue.length) { queue.push(kind); kind=queue.shift(); } }
+    const bridge=n===0?'':fresh(()=>R(
+      last==='liked'?(kind===prevKind?['ok since you liked that, here is another','you are on a roll, one more like that','more of that, coming up']:['ok keep that smile going','you are glowing, next one','ok one more, since you are smiling']):
+      last==='disliked'?['ok let me try something different','fine fine, new plan','ok changing the topic']:
+      ['ok next thing','oh wait, one more','alright, ready for the next one']));
+    last=kind==='story'?await threadStory(bridge):await threadMedia(kind,bridge);
+    prevKind=kind;
+    await wait(700);
+  }
 }
-async function opening(){
-  busy=true;
-  await botSay(say.hello());
-  if(Math.random()<0.6) await botSay(R([say.someone,say.mine])());
-  await sendItem(nextKind());
-  busy=false;
-}
-async function send(){
+let convoStarted=false;
+function opening(){ if(convoStarted) return; convoStarted=true; conversation().catch(e=>console.warn(e)); }
+function send(){
   const v=inp.value.trim(); if(!v) return;
-  bubble('me',v); inp.value='';
-  if(busy) return; busy=true;
-  await wait(400);
-  await botSay(say.react(v));
-  await sendItem(nextKind());
-  busy=false;
+  bubble('me',v); inp.value=''; userSent(v);
 }
 inp.addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); $('sendhint').textContent='no enter key here — smile to send ☺'; } });
 </script>
