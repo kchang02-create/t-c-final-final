@@ -430,13 +430,10 @@ const did=['just got the dream job','passed the driving test','adopted a very ro
 const mine=['i got the job','i found twenty dollars in an old coat','i got a free coffee for no reason','i saw a dog wearing tiny boots','my plant finally flowered','i learned how to whistle','i got a postcard from my grandma','i fixed my bike all by myself','i got upgraded to a window seat','i made a stranger laugh on the bus','i got the last croissant','a duck followed me for a whole block','i parallel parked on the first try','my cat sat on me on purpose'];
 const JOKES=[['why did the scarecrow win an award','because he was outstanding in his field','field'],['what do you call a fake noodle','an impasta','impasta'],['why do bees have sticky hair','because they use honeycombs','honeycomb'],['what do you call a sleeping dinosaur','a dino snore','snore'],['why did the cookie go to the doctor','because it felt crummy','crummy'],['what do you call a bear with no teeth','a gummy bear','gummy'],['why are elevator jokes so good','they work on so many levels','levels'],['what did the ocean say to the beach','nothing, it just waved','wave'],['why did the banana go to the doctor','it was not peeling well','peel'],['what do you call cheese that is not yours','nacho cheese','nacho'],['why did the math book look sad','it had too many problems','problem'],['what do you call a cow with no legs','ground beef','ground'],['why can a bicycle not stand up on its own','it is two tired','tired'],['what kind of tree fits in your hand','a palm tree','palm']];
 
-/* the friend remembers you (in this browser only) */
-const FRIEND_KEY='tws-friend-v1';
-let me={name:'',visits:0,facts:[]};
-try{ const raw=localStorage.getItem(FRIEND_KEY); if(raw){ const m=JSON.parse(raw); if(m&&typeof m==='object') me={...me,...m,facts:Array.isArray(m.facts)?m.facts:[]}; } }catch{}
-me.visits=(me.visits||0)+1;
-const saveMe=()=>{ try{ me.facts=me.facts.slice(-20); localStorage.setItem(FRIEND_KEY,JSON.stringify(me)); }catch{} };
-saveMe();
+/* every page load is a brand new conversation: name and answers live only until refresh */
+let me={name:'',visits:1,facts:[]};
+try{ localStorage.removeItem('tws-friend-v1'); }catch{}   // clear anything an older version saved
+const saveMe=()=>{ me.facts=me.facts.slice(-20); };
 const nm=(p=0.45)=>me.name&&Math.random()<p?' '+me.name:'';
 const pick=a=>fresh(()=>R(a));
 
