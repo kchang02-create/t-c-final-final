@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
 <title>Text With Smile</title>
 <script>
 (function(){var box;function show(m){if(!box){box=document.createElement('div');box.id='err';document.body.appendChild(box);}box.style.display='block';box.textContent+=(box.textContent?'\n':'')+'Error: '+m;}
@@ -49,6 +50,7 @@ body{font:16px/1.3 "TWS",-apple-system,BlinkMacSystemFont,"Helvetica Neue",Helve
 #av{width:52px;height:52px;border-radius:50%;margin:0 auto 5px;background:conic-gradient(from 200deg,#ff3b30,#ff9500,#ffcc00,#34c759,#32ade6,#5856d6,#af52de,#ff3b30);display:grid;place-items:center;color:#fff;font-size:19px;text-shadow:0 1px 3px rgba(0,0,0,.35)}
 #head b{font-weight:400;font-size:13px;font-variation-settings:"MOUT" var(--m);word-spacing:.18em}
 #log{flex:1;overflow-y:auto;padding:12px 16px 8px;display:flex;flex-direction:column;gap:2px}
+#log>*{flex:none}
 .stamp{align-self:center;font:11px -apple-system,Helvetica,sans-serif;color:#8e8e93;margin:6px 0 8px;text-align:center}
 .stamp b{font-weight:600}
 .b{position:relative;max-width:78%;padding:8px 13px;border-radius:19px;font-size:17px;line-height:1.28;word-wrap:break-word;word-spacing:.18em;animation:pop .28s cubic-bezier(.2,.9,.3,1.3)}
@@ -61,7 +63,7 @@ body{font:16px/1.3 "TWS",-apple-system,BlinkMacSystemFont,"Helvetica Neue",Helve
 .tail.me::after{right:-26px;width:26px;background:#fff;border-bottom-left-radius:10px}
 .tail.bot::before{left:-7px;width:20px;background:var(--grey);border-bottom-right-radius:16px 14px}
 .tail.bot::after{left:-26px;width:26px;background:#fff;border-bottom-right-radius:10px}
-.media{padding:0;background:none;overflow:hidden;max-width:72%;border-radius:18px}
+.media{padding:0;background:#ddd;overflow:hidden;width:min(72%,260px);max-width:none;border-radius:18px}
 .media img,.media video{display:block;width:100%;max-height:340px;object-fit:cover;background:#ddd;border-radius:18px}
 .src{align-self:flex-start;font:11px -apple-system,Helvetica,sans-serif;color:#8e8e93;margin:3px 0 4px 6px;text-decoration:none}
 .src:hover{text-decoration:underline}
@@ -330,30 +332,84 @@ async function getJSON(url,ms=7000){
   finally{ clearTimeout(id); }
 }
 const remember=id=>{ mem.posts.push(id); saveMem(); };
+/* media only counts once it has actually loaded — no empty bubbles */
+function loadImg(url,ms=9000){
+  return new Promise((res,rej)=>{
+    const img=new Image(); img.referrerPolicy='no-referrer'; img.decoding='async';
+    const id=setTimeout(()=>{ img.onload=img.onerror=null; img.src=''; rej(new Error('image timeout')); },ms);
+    img.onload=()=>{ clearTimeout(id); img.naturalWidth>1?res(img):rej(new Error('empty image')); };
+    img.onerror=()=>{ clearTimeout(id); rej(new Error('image blocked')); };
+    img.src=url;
+  });
+}
+function loadVid(url,poster,ms=10000){
+  return new Promise((res,rej)=>{
+    const v=document.createElement('video'); v.muted=true; v.loop=true; v.autoplay=true; v.playsInline=true; v.preload='auto';
+    if(poster) v.poster=poster;
+    const id=setTimeout(()=>{ v.removeAttribute('src'); v.load(); rej(new Error('video timeout')); },ms);
+    v.addEventListener('loadeddata',()=>{ clearTimeout(id); res(v); },{once:true});
+    v.addEventListener('error',()=>{ clearTimeout(id); rej(new Error('video blocked')); },{once:true});
+    v.src=url; v.load();
+  });
+}
+const IMG_RE=/\.(jpe?g|png|gif|webp)(\?|$)/i;
+async function imagePosts(sub){
+  // 1) meme-api (random posts)   2) reddit listing as a backup
+  try{
+    const j=await getJSON(`https://meme-api.com/gimme/${sub}/30`);
+    const posts=(j.memes||[]).filter(m=>!m.nsfw&&!m.spoiler&&!usedPost(m.postLink)&&IMG_RE.test(m.url))
+      .map(m=>({link:m.postLink,sub:m.subreddit,title:m.title,urls:[m.url,...(m.preview||[]).slice().reverse()]}));
+    if(posts.length) return posts;
+  }catch(e){ console.warn('meme-api',sub,e); }
+  try{
+    const j=await getJSON(redditList(sub));
+    return j.data.children.map(c=>c.data).filter(d=>!d.over_18&&!d.spoiler&&!d.is_video&&!usedPost(d.permalink)&&(d.post_hint==='image'||IMG_RE.test(d.url||'')))
+      .map(d=>({link:'https://www.reddit.com'+d.permalink,sub:d.subreddit,title:d.title,
+        urls:[d.url,...((d.preview&&d.preview.images&&d.preview.images[0]&&d.preview.images[0].resolutions)||[]).slice().reverse().map(r=>r.url)]}));
+  }catch(e){ console.warn('reddit',sub,e); }
+  return [];
+}
 async function fetchImage(kind){
-  for(const sub of shuffle(SUBS[kind]).slice(0,3)){
-    try{
-      const j=await getJSON(`https://meme-api.com/gimme/${sub}/30`);
-      const ok=(j.memes||[]).filter(m=>!m.nsfw&&!m.spoiler&&!usedPost(m.postLink)&&/\.(jpe?g|png|gif|webp)$/i.test(m.url));
-      if(!ok.length) continue;
-      const m=R(ok); remember(m.postLink);
-      return {type:'img',url:m.url,link:m.postLink,title:m.title,sub:m.subreddit};
-    }catch(e){ console.warn(sub,e); }
+  for(const sub of shuffle(SUBS[kind]).slice(0,4)){
+    const posts=shuffle(await imagePosts(sub)).slice(0,6);
+    for(const p of posts){
+      for(const u of p.urls.filter(Boolean)){
+        try{ const el=await loadImg(u); el.alt=p.title||''; remember(p.link); return {type:'img',el,link:p.link,label:'r/'+p.sub}; }
+        catch(e){ console.warn('skip image',u,e.message); }
+      }
+    }
   }
-  throw new Error('no image');
+  if(kind==='photo') return fetchAnimalPhoto();
+  throw new Error('no image loaded');
+}
+/* backup: real animal photos from open photo APIs */
+async function fetchAnimalPhoto(){
+  const sources=shuffle([
+    async()=>{ const j=await getJSON('https://dog.ceo/api/breeds/image/random'); return {url:j.message,link:'https://dog.ceo/dog-api/',label:'dog.ceo'}; },
+    async()=>{ const j=await getJSON('https://random.dog/woof.json?filter=mp4,webm'); return {url:j.url,link:j.url,label:'random.dog'}; },
+    async()=>({url:'https://cataas.com/cat?r='+Date.now(),link:'https://cataas.com',label:'cataas.com'}),
+  ]);
+  for(const src of sources){
+    try{ const s=await src(); const el=await loadImg(s.url); return {type:'img',el,link:s.link,label:s.label}; }
+    catch(e){ console.warn('animal photo',e); }
+  }
+  throw new Error('no photo loaded');
 }
 const redditList=sub=>{ const sort=R(['hot','top?t=day&','top?t=week&','top?t=month&','top?t=year&']); return `https://www.reddit.com/r/${sub}/${sort.includes('?')?sort:sort+'?'}limit=60&raw_json=1`; };
 async function fetchVideo(){
-  for(const sub of shuffle(SUBS.video).slice(0,3)){
+  for(const sub of shuffle(SUBS.video).slice(0,4)){
     try{
       const j=await getJSON(redditList(sub));
-      const ok=j.data.children.map(c=>c.data).filter(d=>!d.over_18&&!d.spoiler&&d.is_video&&d.media&&d.media.reddit_video&&!usedPost(d.permalink));
-      if(!ok.length) continue;
-      const d=R(ok); remember(d.permalink);
-      return {type:'video',url:d.media.reddit_video.fallback_url,poster:d.thumbnail&&d.thumbnail.startsWith('http')?d.thumbnail:'',link:'https://www.reddit.com'+d.permalink,sub:d.subreddit};
+      const ok=shuffle(j.data.children.map(c=>c.data).filter(d=>!d.over_18&&!d.spoiler&&d.is_video&&d.media&&d.media.reddit_video&&!usedPost(d.permalink))).slice(0,4);
+      for(const d of ok){
+        try{
+          const el=await loadVid(d.media.reddit_video.fallback_url,d.thumbnail&&d.thumbnail.startsWith('http')?d.thumbnail:'');
+          remember(d.permalink); return {type:'video',el,link:'https://www.reddit.com'+d.permalink,label:'r/'+d.subreddit};
+        }catch(e){ console.warn('skip video',e.message); }
+      }
     }catch(e){ console.warn(sub,e); }
   }
-  throw new Error('no video');
+  throw new Error('no video loaded');
 }
 async function fetchNews(){
   for(const sub of shuffle(SUBS.news).slice(0,2)){
@@ -368,37 +424,59 @@ async function fetchNews(){
   throw new Error('no news');
 }
 
-/* ---------- conversation: the bot talks with you, not at you ---------- */
+/* ---------- conversation: a friend who keeps you smiling ---------- */
 const who=['my sister','my roommate','my grandma','my neighbor','my coworker','my best friend','my little cousin','my dad','my mom','a kid on my street','my old teacher','the barista downstairs','my friend from school','my aunt','my brother','the mail carrier','my lab partner'];
 const did=['just got the dream job','passed the driving test','adopted a very round cat','ran a whole marathon','got engaged on a ferris wheel','learned to ride a bike','got into the dream school','won a pie contest','found the lost dog','grew a tomato the size of a fist','got a raise','paid off the last student loan','made sourdough that actually rose','opened a little bakery','got the apartment with the big window','started painting again','won the office chili cookoff','got a standing ovation at karaoke','planted twenty trees this weekend','learned to swim','sold a first painting','reunited with a childhood friend','taught the family parrot a new word','found a four leaf clover'];
 const mine=['i got the job','i found twenty dollars in an old coat','i got a free coffee for no reason','i saw a dog wearing tiny boots','my plant finally flowered','i learned how to whistle','i got a postcard from my grandma','i fixed my bike all by myself','i got upgraded to a window seat','i made a stranger laugh on the bus','i got the last croissant','a duck followed me for a whole block','i parallel parked on the first try','my cat sat on me on purpose'];
+const JOKES=[['why did the scarecrow win an award','because he was outstanding in his field','field'],['what do you call a fake noodle','an impasta','impasta'],['why do bees have sticky hair','because they use honeycombs','honeycomb'],['what do you call a sleeping dinosaur','a dino snore','snore'],['why did the cookie go to the doctor','because it felt crummy','crummy'],['what do you call a bear with no teeth','a gummy bear','gummy'],['why are elevator jokes so good','they work on so many levels','levels'],['what did the ocean say to the beach','nothing, it just waved','wave'],['why did the banana go to the doctor','it was not peeling well','peel'],['what do you call cheese that is not yours','nacho cheese','nacho'],['why did the math book look sad','it had too many problems','problem'],['what do you call a cow with no legs','ground beef','ground'],['why can a bicycle not stand up on its own','it is two tired','tired'],['what kind of tree fits in your hand','a palm tree','palm']];
+
+/* the friend remembers you (in this browser only) */
+const FRIEND_KEY='tws-friend-v1';
+let me={name:'',visits:0,facts:[]};
+try{ const raw=localStorage.getItem(FRIEND_KEY); if(raw){ const m=JSON.parse(raw); if(m&&typeof m==='object') me={...me,...m,facts:Array.isArray(m.facts)?m.facts:[]}; } }catch{}
+me.visits=(me.visits||0)+1;
+const saveMe=()=>{ try{ me.facts=me.facts.slice(-20); localStorage.setItem(FRIEND_KEY,JSON.stringify(me)); }catch{} };
+saveMe();
+const nm=(p=0.45)=>me.name&&Math.random()<p?' '+me.name:'';
+const pick=a=>fresh(()=>R(a));
 
 /* what did the person say? */
-const STOP=new Set('that this with have just what your about really there their they them then than very much like know think would could should what when where which been were will from into also okay yeah haha lmao'.split(' '));
+const STOP=new Set('that this with have just what your about really there their they them then than very much like know think would could should when where which been were will from into also okay yeah haha lmao today going pretty kind maybe some something thing things mine yours actually honestly literally probably definitely'.split(' '));
 function intent(raw){
   const t=raw.toLowerCase().trim();
-  let pos=/\b(yes|yeah|yep|yup|ya|sure|ok|okay|love|loved|cute|aw+|omg|amazing|nice|cool|great|good|happy|yay|congrats|wow|best|sweet|adorable|beautiful|fun|wonderful|awesome|perfect|fine|glad|agree|true|totally)\b|❤|🥰|😍|😊|☺/.test(t);
-  let neg=/\b(no|not|nah|nope|meh|boring|sad|bad|ugh|hate|tired|stressed|awful|terrible|worst|rough|lame|cringe|eh|exhausted|sick|bored)\b|😢|☹/.test(t);
+  let pos=/\b(yes|yeah|yep|yup|ya|sure|ok|okay|love|loved|cute|aw+|omg|amazing|nice|cool|great|good|happy|yay|congrats|wow|best|sweet|adorable|beautiful|fun|wonderful|awesome|perfect|fine|glad|agree|true|totally|smile|smiling)\b|❤|🥰|😍|😊|☺/.test(t);
+  let neg=/\b(no|not|nah|nope|meh|boring|sad|bad|ugh|hate|tired|stressed|awful|terrible|worst|rough|lame|cringe|eh|exhausted|sick|bored|lonely|anxious)\b|😢|☹/.test(t);
   if(pos&&/\b(not|n't|dont|isnt|wasnt)\b/.test(t)){ pos=false; neg=true; }
-  const words=(t.match(/[a-z]{4,}/g)||[]).filter(w=>!STOP.has(w));
+  const words=(t.match(/[a-z]{3,}/g)||[]).filter(w=>!STOP.has(w));
+  const short=t.replace(/[^a-z0-9 ]/g,'').trim();
   return {
     t, pos, neg,
     laugh:/\b(ha(ha)+h?|lol+|lmao|lmfao|hehe+|rofl|dead|dying|funny|hilarious|crying)\b|😂|🤣|😭/.test(t),
-    q:/\?\s*$/.test(t)||/^(what|why|how|who|where|when|is|are|do|does|did|can|could|would|will)\b/.test(t),
-    meta:/(who are you|what are you|what is this|your name|are you (a )?(bot|real|human))/.test(t),
+    q:/\?\s*$/.test(t)||/^(what|why|how|who|where|when|is|are|do|does|did|can|could|would|will|wyd|hbu)\b/.test(t),
+    thanks:/\b(thank|thanks|thx|ty)\b/.test(t),
+    bye:/\b(bye|goodnight|good night|gtg|gotta go|see you|cya|later)\b/.test(t),
     num:(t.match(/\b(10|[0-9])\b/)||[])[1],
     word:words.sort((a,b)=>b.length-a.length)[0],
+    // their own words, when short enough to say back
+    echo:short.split(/\s+/).length<=4&&short.length<=28?short:(words.sort((a,b)=>b.length-a.length)[0]||''),
   };
 }
-/* pick a reply that fits what they said */
-function react(i,lines){
-  if(i.meta) return fresh(()=>R(['i am text with smile. i send you things, you smile, and your smile sends your messages','i am a little bot that collects good things. your smile is the send button','just a bot whose whole job is making you smile']));
-  const key=i.laugh&&lines.laugh?'laugh':i.neg&&lines.neg?'neg':(i.pos||i.laugh)&&lines.pos?'pos':i.q&&lines.q?'q':'other';
-  let pool=lines[key]||lines.other;
-  if(key==='other'&&i.word&&Math.random()<0.35) pool=[`${i.word}, i like that`,`ok ${i.word} is the word of the day now`,`${i.word}. noted`];
-  return fresh(()=>R(pool));
+/* questions the person asks the friend */
+function answer(i){
+  const t=i.t;
+  if(/(who are you|what are you|what is this|your name|are you (a )?(bot|real|human))/.test(t)) return pick(['i am text with smile. i send you good stuff, you smile, your smile sends your messages','a little bot whose whole job is making you smile','just your friend who collects good things for you']);
+  if(/(how are you|how r u|how are u|hows it going|how is it going|hbu|and you)/.test(t)) return pick(['honestly better now that you are here','good! i have been saving stuff for you all day','i am great, i just saw a dog in a raincoat']);
+  if(/(what are you doing|wyd|what r u doing|what are you up to)/.test(t)) return pick(['collecting memes for you, obviously','thinking about what to send you next','nothing much, waiting for you to smile']);
+  if(/favou?rite/.test(t)) return pick(['ok my favorite thing is when you smile at the screen. cheesy but true','dogs. easy answer. and talking to you']);
+  if(/do you (like|love)/.test(t)) return pick([`${i.word||'that'}? i love it, are you kidding`,`${i.word||'that'}? obviously yes`]);
+  if(/(are you|r u) (ok|okay|sad|happy)/.test(t)) return pick(['i am always happy when you are here','very happy. you smiled earlier and it made my day']);
+  if(i.q) return pick(['hmm good question. i am going to say yes','honestly no idea, but i love that you asked','ask me again after this next thing']);
+  return '';
 }
-const result=i=>(i.pos||i.laugh)&&!i.neg?'liked':i.neg?'disliked':'meh';
+
+/* typing speed follows the length of the message, like a person */
+const typeTime=t=>Math.min(2400,450+t.length*28)+Math.random()*400;
+async function say(text){ const t=typing(); await wait(typeTime(text)); t.remove(); bubble('bot',text); }
 
 /* waiting for the person to answer */
 let replyQ=[], waiter=null;
@@ -407,30 +485,123 @@ function waitReply(){
   return new Promise(res=>{
     if(replyQ.length) return res(replyQ.shift());
     waiter=res;
-    setTimeout(()=>{ if(waiter===res) botSay(fresh(()=>R(['still there','smile at me if you are still there','hello?? did i lose you','take your time, i will wait','you can type anything, then smile to send']))); },45000);
+    setTimeout(()=>{ if(waiter===res) say(S.smile>0.35?pick(['i can see you smiling at your screen haha','you are smiling, i can tell. type anything']):pick(['still there'+nm(1),'smile at me if you are still there','hello?? did i lose you','take your time, i will wait'])); },40000);
   });
 }
+/* listen, and handle the things a friend always answers: thanks, bye, questions */
+async function hear(){
+  for(;;){
+    let i=intent(await waitReply());
+    if(i.bye){
+      await say(pick(['nooo ok'+nm(1)+'. come back when you need a smile','bye!! keep smiling for me','ok go, but you are not allowed to stop smiling']));
+      i=intent(await waitReply());
+      await say(pick(['you came back!!','yay you are back','i knew you would miss me']));
+      continue;
+    }
+    if(i.thanks&&!i.q){ await say(pick(['anytime'+nm(),'always. that is literally my job','aw of course','you never have to thank me'])); }
+    return i;
+  }
+}
+function react(i,lines){
+  const a=answer(i); if(a&&(i.q)) return a;
+  const key=i.laugh&&lines.laugh?'laugh':i.neg&&lines.neg?'neg':(i.pos||i.laugh)&&lines.pos?'pos':'other';
+  let pool=lines[key]||lines.other;
+  if(key==='other'&&i.word&&Math.random()<0.35) pool=[`${i.word}, i like that`,`ok ${i.word} is the word of the day now`,`${i.word}. noted`];
+  return pick(pool);
+}
+const result=i=>(i.pos||i.laugh)&&!i.neg?'liked':i.neg?'disliked':'meh';
+async function noticeSmile(){
+  await wait(1800);
+  if(S.smile>0.55&&Math.random()<0.5) await say(pick(['wait. are you smiling?? i saw that','there it is. that smile','ok your face just did the thing','i saw that smile'+nm(1)]));
+}
 
-/* each thread: share something, ask, react to the answer */
+/* ---- threads: each is a little back and forth ---- */
 async function threadStory(bridge){
   const own=Math.random()<0.4;
-  if(bridge) await botSay(bridge);
-  await botSay(own?fresh(()=>R(['ok tiny update from my life','guess what happened to me','i have to tell you something about my day','ok you are the first person i am telling'])):fresh(()=>R(['ok i have to tell you something','wait i forgot to tell you','ok so guess what happened','you will not believe this','some good news from my people'])));
-  await botSay(own?fresh(()=>R(mine))+R(['','!!']):`${fresh(()=>R(who))} ${fresh(()=>R(did))}`+R(['','!!',' i am so proud']));
-  await botSay(own?fresh(()=>R(['be happy for me','ok tell me that is not a win','i needed to tell someone and you are someone']))
-                  :fresh(()=>R(['is that not the best news','how great is that','tell me that did not make you smile','i cannot stop thinking about it'])));
-  const i=intent(await waitReply());
-  await botSay(react(i,own?{
+  if(bridge) await say(bridge);
+  await say(own?pick(['ok tiny update from my life','guess what happened to me','i have to tell you something about my day','ok you are the first person i am telling']):pick(['ok i have to tell you something','wait i forgot to tell you','ok so guess what happened','you will not believe this','some good news from my people']));
+  await say(own?pick(mine)+R(['','!!']):`${pick(who)} ${pick(did)}`+R(['','!!',' i am so proud']));
+  await say(own?pick(['be happy for me','ok tell me that is not a win','i needed to tell someone and you are someone'])
+                :pick(['is that not the best news','how great is that','tell me that did not make you smile','i cannot stop thinking about it']));
+  const i=await hear();
+  await say(react(i,own?{
       pos:['thank you!! you are the best','ok that made me even happier','see, this is why i tell you things'],
-      laugh:['haha i know, my life is very exciting','ok laugh all you want, i am proud','haha small wins are funny wins','i knew that would get you'],
+      laugh:['haha i know, my life is very exciting','ok laugh all you want, i am proud','i knew that would get you'],
       neg:['ok wow, tough crowd haha','fair, it is a small win. but small wins count'],
-      q:['honestly that is all there is to it. small things are the best things'],
-      other:['i will take that as a high five','ok i am counting that as a cheer','thank you, i think','ok i feel supported']}:{
+      other:['i will take that as a high five','ok i am counting that as a cheer','ok i feel supported']}:{
       pos:['RIGHT. i was so happy for them','i knew you would get it','see, you are smiling'],
-      laugh:['haha i know right','it is kind of funny and kind of perfect','haha that was my reaction too'],
-      neg:['ok tough crowd. but i saw that little smile','fair. not every story is for everyone','ok ok, i will find a better one'],
-      q:['i only know what they told me, but they were glowing'],
-      other:['i am taking that as a yes','i will tell them you said hi','ok good, i needed to share it with someone']}));
+      laugh:['haha i know right','haha that was my reaction too'],
+      neg:['ok tough crowd. but i saw that little smile','fair. not every story is for everyone'],
+      other:['i am taking that as a yes','i will tell them you said hi']}));
+  return result(i);
+}
+const CHAT=[
+  {k:'good',q:['ok random question. what is one tiny good thing that happened today','tell me one small good thing from today. anything counts'],
+   r:w=>[`${w}?? that counts. i love that for you`,`ok ${w} is a great tiny thing`],none:'nothing yet? ok then let me be the tiny good thing'},
+  {k:'place',q:['if you could teleport anywhere right now, where would you go','ok quick, you get a free plane ticket. where to'],
+   r:w=>[`${w}. ok i am packing my bags, i am coming with you`,`${w}!! good choice, send me a postcard`],none:'ok mystery trip. i like it'},
+  {k:'food',q:['what are you eating today','what is the best thing you ate this week'],
+   r:w=>[`${w}?? ok now i am hungry`,`${w}. you have great taste`],none:'ok you need a snack. go get a snack'},
+  {k:'song',q:['what song is stuck in your head right now','what have you been listening to on repeat'],
+   r:w=>[`adding ${w} to my playlist right now`,`${w}. ok i am humming it now, thanks`],none:'ok then let me hum something for you. la la la. you are welcome'},
+  {k:'future',q:['what is something you are looking forward to','what is the next fun thing on your calendar'],
+   r:w=>[`${w}!! i am excited for you already`,`ok ${w} sounds amazing, tell me how it goes`],none:'then let us plan something. even a nap counts'},
+  {k:'proud',q:['tell me one thing you are proud of lately','what is something you did recently that you are proud of'],
+   r:w=>[`${w}? that is huge. i am proud of you too`,`${w}. look at you go`],none:'ok i will say it then. i am proud of you for showing up today'},
+  {k:'pet',q:['dogs or cats. choose wisely','ok important question. dogs or cats'],special:true},
+];
+async function threadChat(bridge){
+  const left=CHAT.filter(c=>!me.facts.some(f=>f.k===c.k));
+  const c=R(left.length?left:CHAT);
+  if(bridge) await say(bridge);
+  await say(pick(c.q));
+  const i=await hear();
+  if(c.special){
+    const dog=/dog|pup/.test(i.t), cat=/cat|kitt/.test(i.t);
+    await say(dog&&cat?'both is the only right answer honestly':dog?pick(['dogs!! correct answer','a dog person, i knew it']):cat?pick(['cats. an elegant choice','a cat person, very mysterious of you']):(answer(i)||'ok you are avoiding the question haha'));
+    me.facts.push({k:c.k,word:dog&&cat?'dogs and cats':dog?'dogs':cat?'cats':''}); saveMe();
+    return 'liked';
+  }
+  if(i.q&&answer(i)){ await say(answer(i)); return 'meh'; }
+  const w=i.echo;
+  if(!w||/^(no|nothing|idk|dunno|none|nah|not sure)$/.test(w)){ await say(c.none); return 'meh'; }
+  await say(pick(c.r(w)));
+  me.facts.push({k:c.k,word:w}); saveMe();
+  if(Math.random()<0.5) await say(pick(['ok i am remembering that','noted, forever']));
+  return 'liked';
+}
+async function threadJoke(bridge){
+  const j=R(JOKES.filter(x=>!usedLine('joke:'+x[0])).length?JOKES.filter(x=>!usedLine('joke:'+x[0])):JOKES);
+  mem.lines.push('joke:'+j[0]); saveMem();
+  if(bridge) await say(bridge);
+  await say(pick(['ok i have a joke. it is bad. you will love it','joke time, brace yourself','i need to tell you a joke, it is important']));
+  await say(j[0]);
+  await say(pick(['guess','take a guess','any guesses']));
+  const g=await hear();
+  if(g.t.includes(j[2])) await say(pick(['wait you knew it?? ok you are good','ok how did you know that']));
+  else { await say(pick(['nope','close. no wait, not close at all','haha no'])); await say(j[1]); }
+  await noticeSmile();
+  const i=await hear();
+  await say(react(i,{laugh:['YES. i will be here all week','ok you laughed, i win'],pos:['i know, i am hilarious'],neg:['ok that one was terrible, i admit it','rude. accurate, but rude'],other:['i am choosing to believe you laughed']}));
+  return result(i);
+}
+async function threadKind(bridge){
+  if(bridge) await say(bridge);
+  if(S.smile>0.4) await say(pick(['ok not a joke, but i can see you smiling right now and it is the best part of my day','can i say something? your smile is really nice. that is it']));
+  else await say(pick(['random reminder that you are doing great. that is the whole message','hey'+nm(1)+'. whatever today was, i am glad you are here','just checking in. you are doing better than you think']));
+  await say(pick(['smile for me?','ok your turn. tell me something nice about yourself']));
+  const i=await hear();
+  await say(react(i,{pos:['there it is','see, i knew it','ok i love that'],laugh:['haha the smile is back'],neg:['ok, that is allowed too. i will keep sending good stuff','fair. then let me try harder'],other:['i will take that','i am keeping that forever']}));
+  return result(i);
+}
+async function threadCallback(bridge){
+  const f=R(me.facts.filter(f=>f.word));
+  if(!f) return threadChat(bridge);
+  if(bridge) await say(bridge);
+  const line={good:`still thinking about your tiny good thing, ${f.word}`,place:`i keep thinking about ${f.word}. are we going or not`,food:`ok i am still thinking about ${f.word}`,song:`${f.word} has been stuck in my head since you said it`,future:`wait, tell me more about ${f.word}`,proud:`also i am still proud of you for ${f.word}`,pet:`fun fact, i remembered you are a ${f.word} person`}[f.k]||`still thinking about ${f.word}`;
+  await say(line);
+  const i=await hear();
+  await say(react(i,{pos:['ok i love that','see, this is why we are friends'],laugh:['haha i remember everything'],neg:['ok fair haha'],other:['ok i am remembering that too','noted, forever']}));
   return result(i);
 }
 let warnedOffline=false;
@@ -438,80 +609,86 @@ async function threadMedia(kind,bridge){
   const t=typing();
   let item=null;
   try{ item=kind==='video'?await fetchVideo():kind==='news'?await fetchNews():await fetchImage(kind); }catch(e){ console.warn(kind,e); }
+  if(!item&&kind!=='photo'){ try{ item=await fetchImage('photo'); kind='photo'; }catch(e){ console.warn('photo fallback',e); } }
   t.remove();
   if(!item){
-    if(!warnedOffline){ warnedOffline=true; return threadStory(fresh(()=>R(['hmm my links are not loading right now, so let me tell you something instead','the internet is being slow, story time instead']))); }
-    return threadStory(bridge);
+    if(!warnedOffline){ warnedOffline=true; return threadStory(pick(['hmm my links are not loading right now, so let me tell you something instead','the internet is being slow, story time instead'])); }
+    return R([threadStory,threadJoke,threadChat])(bridge);
   }
-  if(item.type==='img'&&kind==='video') kind='meme';
-  if(bridge) await botSay(bridge);
-  const lead={
+  if(bridge) await say(bridge);
+  await say(pick({
     meme:['ok i need you to see this','this one got me','i laughed at this way too hard','sending this before i forget','this is so dumb, i love it'],
     photo:['ok something calmer now','look at this face','emergency cute delivery','i need you to meet this little guy','prescription: one cute photo'],
     video:['ok this one is a video, sound off is fine','watch this till the end','i have watched this way too many times','wait for it'],
     news:['real news time','ok something good actually happened in the world','this one is real, i promise','a little faith in humanity for you'],
-  }[kind];
-  await botSay(fresh(()=>R(lead)));
+  }[kind]));
   if(item.type==='news'){
     const a=document.createElement('a'); a.className='link'; a.href=item.url; a.target='_blank'; a.rel='noopener';
     a.textContent=item.title; const s=document.createElement('small'); s.textContent=item.domain; a.append(s);
     bubble('bot',a); source(item.link,'via r/'+item.sub);
-  }else if(item.type==='video'){
-    const v=document.createElement('video'); v.src=item.url; v.muted=true; v.loop=true; v.autoplay=true; v.playsInline=true;
-    if(item.poster) v.poster=item.poster; v.addEventListener('loadeddata',scroll);
-    bubble('bot',v,{media:true}); source(item.link,'r/'+item.sub);
   }else{
-    const img=new Image(); img.src=item.url; img.alt=item.title; img.addEventListener('load',scroll);
-    bubble('bot',img,{media:true}); source(item.link,'r/'+item.sub);
+    bubble('bot',item.el,{media:true}); source(item.link,item.label);
+    if(item.type==='video') item.el.play().catch(()=>{});
+    item.el.addEventListener('load',scroll); scroll();
   }
-  await wait(1500);
-  const ask={
+  await noticeSmile();
+  await say(pick({
     meme:['be honest. did you laugh','chuckle or full laugh','tell me this is not you','ok who does this remind you of'],
     photo:['rate this from one to ten','would you protect this with your life','is this not the cutest thing you have seen today'],
     video:['did you make it to the end','what was your favorite part','ok tell me that is not the best video'],
     news:['what do you think','does that not give you a little hope','is that not nice to read'],
-  }[kind];
-  await botSay(fresh(()=>R(ask)));
-  const i=intent(await waitReply());
+  }[kind]));
+  const i=await hear();
   if(kind==='photo'&&i.num){
     const n=+i.num;
-    await botSay(n>=8?fresh(()=>R([`a ${n}. correct answer`,`${n}, you have great taste`,`${n}?? honestly fair`])):fresh(()=>R([`only a ${n}?? strict judge`,`a ${n}. ok i will find a cuter one`,`${n}... wow ok`])));
+    await say(n>=8?pick([`a ${n}. correct answer`,`${n}, you have great taste`,`${n}?? honestly fair`]):pick([`only a ${n}?? strict judge`,`a ${n}. ok i will find a cuter one`,`${n}... wow ok`]));
     return n>=7?'liked':'disliked';
   }
-  const R2={
-    meme:{laugh:['YES. i knew it','ok we have the same humor','haha see, you get it'],pos:['ok good, my humor is valid','see i told you'],neg:['ok that one was not it. i will do better','rude. but fair'],q:['i honestly do not know who made it, the internet is a mystery'],other:['i am choosing to believe you laughed']},
-    photo:{pos:['right?? i would do anything for it','i know. my heart','ok good, we agree'],laugh:['haha the face is the best part'],neg:['how?? ok you are a tough one','ok noted, you are not an animal person. or are you'],q:['i wish i knew its name'],other:['i will take that as a ten']},
-    video:{laugh:['the ending gets me every time','haha i knew it'],pos:['same. i watched it like ten times','right? the internet is good sometimes'],neg:['ok that one was not for you, noted','fair, not every video lands'],q:['no idea, it just showed up and made my day'],other:['ok i will keep the videos coming']},
-    news:{pos:['me too. stuff like this makes my day','right? people are good sometimes'],laugh:['haha a happy little headline'],neg:['fair. still, it is nice someone out there is doing good'],q:['tap it, the full story is better than my summary'],other:['ok i will keep collecting good news for you']},
-  }[kind];
-  await botSay(react(i,R2));
+  await say(react(i,{
+    meme:{laugh:['YES. i knew it','ok we have the same humor','haha see, you get it'],pos:['ok good, my humor is valid','see i told you'],neg:['ok that one was not it. i will do better','rude. but fair'],other:['i am choosing to believe you laughed']},
+    photo:{pos:['right?? i would do anything for it','i know. my heart','ok good, we agree'],laugh:['haha the face is the best part'],neg:['how?? ok you are a tough one','ok noted, you are not an animal person. or are you'],other:['i will take that as a ten']},
+    video:{laugh:['the ending gets me every time','haha i knew it'],pos:['same. i watched it like ten times','right? the internet is good sometimes'],neg:['ok that one was not for you, noted','fair, not every video lands'],other:['ok i will keep the videos coming']},
+    news:{pos:['me too. stuff like this makes my day','right? people are good sometimes'],laugh:['haha a happy little headline'],neg:['fair. still, it is nice someone out there is doing good'],other:['ok i will keep collecting good news for you']},
+  }[kind]));
   return result(i);
 }
 
 async function conversation(){
-  await botSay(fresh(()=>R(['hey','hi','heyyy','oh hi','hello hello','hiii','there you are','oh good you are here','hey stranger'])+R(['','!!',' :)'])));
-  await botSay(fresh(()=>R(['how is your day going','how are you feeling today','how has today been treating you','what kind of day is it today','how are you, really'])));
-  const first=intent(await waitReply());
-  await botSay(react(first,{
+  // hello
+  if(me.name&&me.visits>1) await say(pick([`${me.name}!! you came back`,`oh hi ${me.name}, i missed you`,`${me.name}! perfect timing`]));
+  else await say(pick(['hey','hi','heyyy','oh hi','hello hello','hiii','there you are','oh good you are here'])+R(['','!!',' :)']));
+  if(!me.name){
+    await say(pick(['wait, i do not even know your name. what should i call you','ok first things first, what is your name']));
+    const i=await hear();
+    const n=i.t.replace(/^(hi|hey|hello)[,! ]*/,'').replace(/^(i am|i'm|im|my name is|call me|it is|its|it's)\s+/,'').match(/[a-z][a-z'-]{0,14}/);
+    if(!n||/^(no|nah|nope|why|idk|nothing|secret)$/.test(n[0])){ me.name=''; await say(pick(['ok mystery friend it is','a secret, i respect that'])); }
+    else { me.name=n[0]; saveMe(); await say(pick([`${me.name}. i love that name`,`hi ${me.name}!! nice to meet you`,`${me.name}, ok i will remember that`])); }
+  }
+  await say(pick(['how is your day going','how are you feeling today','how has today been treating you','what kind of day is it today','how are you, really']));
+  const first=await hear();
+  await say(react(first,{
     neg:['aw, i am sorry. ok then my job today is to fix that','oh no. stay right there, i have just the thing','then it is a good thing you came here'],
     pos:['love that. let us make it even better','yay. then you are ready for this','good. i have been saving things for you'],
     laugh:['haha ok you are already in a good mood, perfect'],
-    q:['me? i am great now that you are here. ok i have things to show you'],
     other:['ok noted. i have some things to show you','got it. well, i have been saving things for you']}));
-  let last='meh', prevKind=null;
-  const kinds=['story','meme','photo','video','news'];
-  let queue=[];
+  // then: a mix of sharing, asking, joking and checking in
+  const W={meme:3,photo:3,video:2,news:1,story:2,chat:3,joke:2,kind:1,callback:1};
+  let last='meh', prev=null;
   for(let n=0;n<500;n++){
     let kind;
-    if(last==='liked'&&prevKind&&Math.random()<0.4) kind=prevKind;           // they liked it: another of the same
-    else { if(!queue.length) queue=shuffle(kinds); kind=queue.shift(); if(kind===prevKind&&queue.length) { queue.push(kind); kind=queue.shift(); } }
-    const bridge=n===0?'':fresh(()=>R(
-      last==='liked'?(kind===prevKind?['ok since you liked that, here is another','you are on a roll, one more like that','more of that, coming up']:['ok keep that smile going','you are glowing, next one','ok one more, since you are smiling']):
+    if(last==='liked'&&['meme','photo','video'].includes(prev)&&Math.random()<0.35) kind=prev;
+    else{
+      const pool=Object.entries(W).filter(([k])=>k!==prev&&!(k==='callback'&&!me.facts.some(f=>f.word))&&!(k==='kind'&&n<3));
+      let x=Math.random()*pool.reduce((s,[,w])=>s+w,0); kind=pool[0][0];
+      for(const [k,w] of pool){ if((x-=w)<0){ kind=k; break; } }
+    }
+    const bridge=n===0?'':pick(
+      last==='liked'?(kind===prev?['ok since you liked that, here is another','you are on a roll, one more like that','more of that, coming up']:['ok keep that smile going','you are glowing, next one','ok one more, since you are smiling','ok'+nm(1)+', next thing']):
       last==='disliked'?['ok let me try something different','fine fine, new plan','ok changing the topic']:
-      ['ok next thing','oh wait, one more','alright, ready for the next one']));
-    last=kind==='story'?await threadStory(bridge):await threadMedia(kind,bridge);
-    prevKind=kind;
-    await wait(700);
+      ['ok next thing','oh wait, one more','alright','ok so']);
+    last=kind==='story'?await threadStory(bridge):kind==='chat'?await threadChat(bridge):kind==='joke'?await threadJoke(bridge):kind==='kind'?await threadKind(bridge):kind==='callback'?await threadCallback(bridge):await threadMedia(kind,bridge);
+    prev=kind;
+    await wait(600);
   }
 }
 let convoStarted=false;
