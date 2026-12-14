@@ -13,6 +13,20 @@ Everything runs from `index.html`. The font is already built into it.
 Use `localhost`, not a `192.168…` address — browsers only allow the camera on localhost or https.
 If something breaks, a red box at the top of the page shows the error.
 
+## What people can do
+- Chat with the bot. It reads your face while you type, not only your words
+  (it notices a straight-faced "haha", or a "good" typed with a frown).
+- Smile challenge: try not to smile for 10 seconds while the bot tries to make you.
+- Smile selfie: the bot asks for your biggest smile, holds for 2 seconds, and snaps a photo with the rainbow.
+- The bot learns what makes you smile most and sends more of it.
+- Tap **smile receipt** (top right of the chat) for a receipt of the visit: smiles, time smiling,
+  biggest smile, a smile graph, your smiliest message, your selfie. Download it as a PNG.
+- Tap any of your blue messages to save it as an image, set in the font at the smile you sent it with.
+
+Everything stays in the browser and is gone on refresh. Nothing is uploaded.
+
+Testing tip (browser console): `TWS.next='challenge'` or `TWS.next='selfie'` makes that activity come next.
+
 ## Publish on GitHub Pages
 Upload only `index.html` to the root of a public repository, then
 Settings → Pages → Deploy from a branch → `main` / `(root)` → Save.
